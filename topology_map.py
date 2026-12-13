@@ -271,15 +271,16 @@ const heardAt=(i,j)=>D.spots.filter(s=>Math.min(D.aps[i].signal[s.name]??-999,D.
 const span=c=>c.length>1?Math.min(...c)+"-"+Math.max(...c):""+c[0];
 /* one fixed colour per channel block, the same in both overlap views */
 const BLOCKS=[...new Set(D.aps.flatMap(a=>[span(a.now),span(a.plan)]))].sort((a,b)=>parseInt(a)-parseInt(b));
-const PAL=[[59,130,246],[34,197,154],[168,110,240],[234,179,8],[203,213,225],[14,190,220],[140,190,60],[245,130,60]];
+const PAL=[[59,130,246],[34,197,154],[168,110,240],[234,179,8],[219,39,190],[14,190,220],[140,190,60],[245,130,60]];
 const rgb=(i,v)=>PAL[BLOCKS.indexOf(span(D.aps[i][v]))%PAL.length];
+const ZONE_M=5; /* stripes stay this close to the scan point that measured the overlap */
 const clashes=v=>D.aps.flatMap((a,i)=>D.aps.map((b,j)=>({i,j,at:i<j&&on[i]&&on[j]&&shares(i,j,v)?heardAt(i,j):[]}))).filter(c=>c.at.length);
 function computeHeat(){const view=$("view").value,f=models(),W=250,H=Math.round(cv.height/4);heat.width=W;heat.height=H;
-const o=heat.getContext("2d"),im=o.createImageData(W,H),ids=D.aps.map((a,i)=>i).filter(i=>on[i]);
+const o=heat.getContext("2d"),bad=isOv(view)?clashes(view):[],zone=D.spots.flatMap((s,l)=>bad.filter(c=>c.at.includes(s.name)).map(c=>({p:P(st.spots[l]),col:rgb(c.i,view)}))),im=o.createImageData(W,H),ids=D.aps.map((a,i)=>i).filter(i=>on[i]);
 for(let y=0;y<H;y++)for(let x=0;x<W;x++){const q=[x*4,y*4];let col=[0,0,0],al=0;
 if(view==="now"||view==="plan"){const s=ids.map(i=>[i,f[i](q)]).filter(p=>p[1]>=-82).sort((a,b)=>b[1]-a[1]);
-if(s.length){const h=s.map(p=>p[0]),sure=h.some(i=>h.some(j=>i<j&&shares(i,j,view)&&heardAt(i,j).length));
-col=sure&&(x+y)%10<5?[229,50,60]:rgb(h[0],view);al=sure?255:190}}
+const near=zone.find(z=>Math.hypot(q[0]-z.p[0],q[1]-z.p[1])*mpu()<=ZONE_M);
+if(s.length){col=near?((x+y)%10<5?[229,50,60]:near.col):rgb(s[0][0],view);al=near?255:190}}
 else{const list=view==="all"?ids:ids.filter(i=>i==view);if(list.length){const s=Math.max(...list.map(i=>f[i](q)));col=colour(s);al=s<-85?0:255}}
 im.data.set([...col,al],(y*W+x)*4)}
 o.putImageData(im,0,0)}
@@ -294,11 +295,13 @@ if(show.grid)for(let i=50;i<1000;i+=50){seg([i,0],[i,H],"rgba(200,220,255,.09)",
 for(const w of st.walls)seg(P(w[0]),P(w[1]),"#e6edf6",5);
 const bad=isOv(view)?clashes(view):[];
 if(isOv(view)){g.setLineDash([3,7]);D.aps.forEach((a,i)=>D.aps.forEach((b,j)=>{if(i<j&&on[i]&&on[j]&&shares(i,j,view)&&!heardAt(i,j).length)seg(P(st.aps[i]),P(st.aps[j]),"#f2be3c",2)}))}
+for(const s of D.spots)if(bad.some(c=>c.at.includes(s.name))){g.beginPath();g.arc(...P(st.spots[D.spots.indexOf(s)]),ZONE_M/mpu(),0,7);g.strokeStyle="#ff3b42";g.lineWidth=3;g.stroke()}
 g.setLineDash([9,7]);for(const c of bad)seg(P(st.aps[c.i]),P(st.aps[c.j]),"#ff3b42",4);g.setLineDash([]);
 g.textAlign="center";g.font="600 13px Inter,'Segoe UI',sans-serif";
 D.spots.forEach((s,l)=>{if(!used[l])return;const[x,y]=P(st.spots[l]);const here=bad.some(c=>c.at.includes(s.name));
 box(x-25,y-18,50,42,here?"#5a1d22":"#152032",here?"#ff3b42":"#3a4a63");
-g.fillStyle="#3b82f6";g.beginPath();g.arc(x,y-4,6,0,7);g.fill();g.fillStyle="#fff";g.fillText(s.name,x,y+17)});
+g.fillStyle="#3b82f6";g.beginPath();g.arc(x,y-4,6,0,7);g.fill();g.fillStyle="#fff";g.fillText(s.name,x,y+17);
+bad.filter(c=>c.at.includes(s.name)).forEach((c,n)=>tag(D.aps[c.i].name+" + "+D.aps[c.j].name+" on ch "+span(D.aps[c.i][view].filter(v=>D.aps[c.j][view].includes(v))),x,y+42+n*25))});
 D.aps.forEach((a,i)=>{if(!on[i])return;const[x,y]=P(st.aps[i]),c=isOv(view)?`rgb(${rgb(i,view)})`:a.low?"#f0a33a":"#6ea8ff";
 g.fillStyle=a.low?"rgba(240,163,58,.3)":"rgba(59,130,246,.3)";g.beginPath();g.arc(x,y,27,0,7);g.fill();
 g.fillStyle="#152032";g.beginPath();g.arc(x,y,20,0,7);g.fill();g.strokeStyle=c;g.lineWidth=2.5;g.stroke();
@@ -311,7 +314,7 @@ if(!isOv(v)){el.innerHTML="";return}
 const list=clashes(v).map(c=>D.aps[c.i].name+" + "+D.aps[c.j].name+" at "+c.at.join(", "));
 const moved=D.aps.filter(a=>a.plan+""!==a.now+"").map(a=>a.name+" "+span(a.now)+" → "+span(a.plan));
 const keys=[...new Set(D.aps.map(a=>span(a[v])))].map(b=>`<span style="display:inline-block;margin-right:14px"><i style="display:inline-block;width:11px;height:11px;border-radius:3px;background:rgb(${PAL[BLOCKS.indexOf(b)%PAL.length]})"></i> ch ${b}</span>`).join("");
-el.innerHTML=keys+"<br>"+esc((v==="now"?"Now: ":"After plan: ")+(list.length?"overlap "+list.join("; "):"no overlaps at any scan point")+(moved.length?". Plan changes: "+moved.join(", "):""))+". Red stripes: measured overlap. Amber dotted line: same channels, never heard together."}
+el.innerHTML=keys+"<br>"+esc((v==="now"?"Now: ":"After plan: ")+(list.length?"overlap "+list.join("; "):"no overlaps at any scan point")+(moved.length?". Plan changes: "+moved.join(", "):""))+". Striped circle: the two APs named under that scan point were both measured there on shared channels. Background colour: channel of the strongest AP. Amber dotted line: same channels, never heard together."}
 function draw(){[...st.aps,...st.spots].forEach(clamp);computeHeat();paint();summary()}
 function size(){const s=$("stage"),w=Math.min(s.clientWidth,s.clientHeight*1000/cv.height)*zoom;cv.style.width=w+"px"}
 function setImage(src){const i=new Image();i.onload=()=>{img=i;cv.height=Math.round(1000*i.height/i.width);
