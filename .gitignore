@@ -32,3 +32,5 @@ channel_plan.csv
 
 # Tests
 tests/
+named_channel_plan.csv
+naming_ap.py
