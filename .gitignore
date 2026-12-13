@@ -29,8 +29,10 @@ wifi_networks.csv
 *wifi_networks.csv
 overlap_report.csv
 channel_plan.csv
+topology_map.html
 
 # Tests
 tests/
 named_channel_plan.csv
 naming_ap.py
+office.png
